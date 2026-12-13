@@ -1,4 +1,4 @@
-const CACHE_NAME = 'academico-pro-v1';
+const CACHE_NAME = 'academico-pro-v2';
 const urlsToCache = [
   './',
   './index.html',

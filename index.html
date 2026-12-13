@@ -4848,29 +4848,8 @@
       <div class="login-sub">Sistema Universitário de Gestão</div>
     </div>
 
-    <!-- PASSO 1: CONFIGURAR JSONBIN — apenas Bin ID -->
-    <div id="stepConfig">
-      <div style="background:rgba(26,188,156,0.10);border:1px solid rgba(26,188,156,0.28);border-radius:12px;padding:14px 16px;margin-bottom:22px;">
-        <div style="font-size:0.78rem;font-weight:700;color:#1abc9c;margin-bottom:5px;"><i class="fas fa-database me-1"></i> Configuração Inicial</div>
-        <div style="font-size:0.73rem;color:rgba(255,255,255,0.55);line-height:1.6;">
-          Para usar o sistema em um novo dispositivo, insira o seu <strong style="color:rgba(255,255,255,0.85);">Bin ID</strong> abaixo. Essa configuração é feita <strong style="color:rgba(255,255,255,0.85);">uma única vez</strong> por dispositivo.
-        </div>
-      </div>
-
-      <div class="login-form-group">
-        <label class="login-label"><i class="fas fa-database me-1"></i> Bin ID <span style="color:#e74c3c;">*</span></label>
-        <input class="login-input" type="text" id="cfgBinId" placeholder="Ex: 6642f3a1acd3cb34a836..." autocomplete="off">
-        <div style="font-size:0.68rem;color:rgba(255,255,255,0.3);margin-top:5px;"><i class="fas fa-info-circle me-1"></i>Código de identificação do banco de dados do sistema</div>
-      </div>
-
-      <button class="login-btn" id="cfgBtn" onclick="salvarConfig()">
-        <i class="fas fa-plug me-2"></i> Conectar
-      </button>
-      <div class="login-msg" id="cfgMsg"></div>
-    </div>
-
-    <!-- PASSO 2: LOGIN / CADASTRO -->
-    <div id="stepAuth" style="display:none;">
+    <!-- LOGIN / CADASTRO -->
+    <div id="stepAuth">
 
       <div class="login-tabs">
         <button class="login-tab-btn active" id="tabLoginBtn" onclick="switchLoginTab('login')">
@@ -4931,12 +4910,6 @@
         <div class="login-msg" id="cadMsg"></div>
       </div>
 
-      <!-- Link para reconfigurar -->
-      <div style="text-align:center;margin-top:16px;">
-        <button onclick="voltarConfig()" style="background:none;border:none;color:rgba(255,255,255,0.25);font-size:0.7rem;cursor:pointer;font-family:'Poppins',sans-serif;padding:4px 8px;border-radius:6px;transition:color 0.2s;" onmouseover="this.style.color='rgba(255,255,255,0.5)'" onmouseout="this.style.color='rgba(255,255,255,0.25)'">
-          <i class="fas fa-cog me-1"></i> Reconfigurar conexão
-        </button>
-      </div>
     </div>
 
     <div class="login-footer">
@@ -21742,46 +21715,35 @@ function _renderScore() {
   'use strict';
 
   // ── CHAVES DE ARMAZENAMENTO ────────────────────────────────────
-  const CFG_KEY     = 'acpro_jsonbin_cfg_v1';
+  const CFG_KEY     = 'acpro_cfg_v1';
+  const OLD_CFG_KEY = 'acpro_jsonbin_cfg_v1'; // legado (JSONBin removido)
+  const USERS_KEY   = 'acpro_users_v1';
   const SESSION_KEY = 'acpro_session_v1';
 
-  const JSONBIN_BASE = 'https://api.jsonbin.io/v3/b/';
-  const _MK = '$2a$10$KvfsgaBlfR.GzNQqh0DAdeS8RqQaxjUfTFtziVv5wV4ZsYfZowpKG';
+  // Migra a API Key da Anthropic salva na configuração antiga do JSONBin
+  (function migrarCfgAntiga() {
+    try {
+      const old = JSON.parse(localStorage.getItem(OLD_CFG_KEY) || 'null');
+      if (old && !localStorage.getItem(CFG_KEY)) {
+        localStorage.setItem(CFG_KEY, JSON.stringify({ anthropicKey: old.anthropicKey || '' }));
+      }
+      localStorage.removeItem(OLD_CFG_KEY);
+    } catch (e) {}
+  })();
 
   // ── CONFIG ────────────────────────────────────────────────────
   function getCfg() {
     try { return JSON.parse(localStorage.getItem(CFG_KEY) || 'null'); } catch { return null; }
   }
-  function saveCfg(binId, anthropicKey) {
-    localStorage.setItem(CFG_KEY, JSON.stringify({ binId, anthropicKey: anthropicKey || '' }));
-  }
-  function clearCfg() { localStorage.removeItem(CFG_KEY); }
-
-  function getBinId()        { const c = getCfg(); return c ? c.binId : ''; }
   function getAnthropicKey() { const c = getCfg(); return c ? (c.anthropicKey || '') : ''; }
   window._getAnthropicKey = getAnthropicKey;
 
-  // ── HELPERS JSONBin ────────────────────────────────────────────
-  async function getBin() {
-    const r = await fetch(JSONBIN_BASE + getBinId() + '/latest', {
-      headers: { 'X-Master-Key': _MK }
-    });
-    if (!r.ok) {
-      const txt = await r.text().catch(() => '');
-      throw new Error('Erro ' + r.status + (txt ? ': ' + txt.substring(0, 80) : ''));
-    }
-    const j = await r.json();
-    return j.record;
+  // ── USUÁRIOS (armazenamento local) ─────────────────────────────
+  function getUsers() {
+    try { const u = JSON.parse(localStorage.getItem(USERS_KEY) || '[]'); return Array.isArray(u) ? u : []; } catch { return []; }
   }
-
-  async function setBin(data) {
-    const r = await fetch(JSONBIN_BASE + getBinId(), {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', 'X-Master-Key': _MK },
-      body: JSON.stringify(data)
-    });
-    if (!r.ok) throw new Error('Erro ao salvar: ' + r.status);
-    return r.json();
+  function setUsers(users) {
+    localStorage.setItem(USERS_KEY, JSON.stringify(users));
   }
 
   // ── SESSÃO ─────────────────────────────────────────────────────
@@ -21822,64 +21784,6 @@ function _renderScore() {
     b.disabled = loading;
     b.innerHTML = loading ? '<span class="login-spinner"></span> Aguarde...' : label;
   }
-
-  // ── PASSO 1: SALVAR CONFIG ─────────────────────────────────────
-  window.salvarConfig = async function() {
-    const binId = document.getElementById('cfgBinId').value.trim();
-    if (!binId) {
-      showMsg('cfgMsg', 'error', '<i class="fas fa-exclamation-circle me-1"></i> Insira o Bin ID para continuar.');
-      return;
-    }
-
-    setLoading('cfgBtn', true, '');
-    showMsg('cfgMsg', 'info', '<i class="fas fa-spinner fa-spin me-1"></i> Validando conexão...');
-
-    try {
-      const testR = await fetch(JSONBIN_BASE + binId + '/latest', {
-        headers: { 'X-Master-Key': _MK }
-      });
-
-      if (testR.status === 401) { showMsg('cfgMsg', 'error', '<i class="fas fa-times-circle me-1"></i> Sem permissão de acesso ao banco. Verifique o Bin ID.'); return; }
-      if (testR.status === 404) { showMsg('cfgMsg', 'error', '<i class="fas fa-times-circle me-1"></i> Bin ID não encontrado. Verifique o código digitado.'); return; }
-      if (!testR.ok) { showMsg('cfgMsg', 'error', '<i class="fas fa-times-circle me-1"></i> Erro ' + testR.status + '. Verifique o Bin ID.'); return; }
-
-      const j = await testR.json();
-      if (!j.record || typeof j.record !== 'object') {
-        showMsg('cfgMsg', 'error', '<i class="fas fa-times-circle me-1"></i> Banco de dados com formato inválido.');
-        return;
-      }
-      if (!Array.isArray(j.record.users)) {
-        await fetch(JSONBIN_BASE + binId, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json', 'X-Master-Key': _MK },
-          body: JSON.stringify({ users: [] })
-        });
-      }
-
-      saveCfg(binId, '');
-      showMsg('cfgMsg', 'success', '<i class="fas fa-check-circle me-1"></i> Conexão validada com sucesso!');
-      setTimeout(() => {
-        document.getElementById('stepConfig').style.display = 'none';
-        document.getElementById('stepAuth').style.display   = 'block';
-        hideMsg('cfgMsg');
-      }, 900);
-
-    } catch(e) {
-      showMsg('cfgMsg', 'error', '<i class="fas fa-wifi me-1"></i> Sem conexão ou erro de rede: ' + e.message);
-    } finally {
-      setLoading('cfgBtn', false, '<i class="fas fa-plug me-2"></i> Conectar');
-    }
-  };
-
-  // ── VOLTAR PARA CONFIG ─────────────────────────────────────────
-  window.voltarConfig = function() {
-    clearCfg();
-    document.getElementById('stepAuth').style.display   = 'none';
-    document.getElementById('stepConfig').style.display = 'block';
-    const cfgBinId = document.getElementById('cfgBinId');
-    if (cfgBinId) cfgBinId.value = '';
-    hideMsg('cfgMsg');
-  };
 
   // ── SALVAR API KEY ANTHROPIC pelo painel interno ───────────────
   window.salvarAnthropicKeyInterna = function() {
@@ -21922,17 +21826,14 @@ function _renderScore() {
 
   // Alias para uso fora do contexto de configuração (ex: link em mensagem de erro)
   window.resetConfig = function() {
-    // Fecha quaisquer modais Bootstrap abertos
     try {
       document.querySelectorAll('.modal.show').forEach(m => {
         const inst = bootstrap.Modal.getInstance(m);
         if (inst) inst.hide();
       });
     } catch(e) {}
-    // Mostra a tela de login/config
-    const ls = document.getElementById('loginScreen');
-    if (ls) { ls.style.opacity = '1'; ls.style.display = 'flex'; }
-    window.voltarConfig();
+    const nav = document.getElementById('snav-configuracoes');
+    if (nav) nav.click();
   };
 
   // ── TABS LOGIN/CADASTRO ────────────────────────────────────────
@@ -21976,8 +21877,7 @@ function _renderScore() {
 
     setLoading('loginBtn', true, '');
     try {
-      const db    = await getBin();
-      const users = db.users || [];
+      const users = getUsers();
       const hash  = hashSenha(senha);
       const user  = users.find(u => u.email === email && u.senha === hash);
       if (!user) { showMsg('loginMsg','error','<i class="fas fa-times-circle me-1"></i> E-mail ou senha incorretos.'); return; }
@@ -21985,7 +21885,7 @@ function _renderScore() {
       salvarSessao(user);
       setTimeout(() => entrarNoSistema(user), 900);
     } catch(e) {
-      showMsg('loginMsg','error','<i class="fas fa-wifi me-1"></i> ' + e.message);
+      showMsg('loginMsg','error','<i class="fas fa-times-circle me-1"></i> ' + e.message);
     } finally {
       setLoading('loginBtn', false, '<i class="fas fa-sign-in-alt me-2"></i> Entrar');
     }
@@ -22005,17 +21905,16 @@ function _renderScore() {
 
     setLoading('cadBtn', true, '');
     try {
-      const db    = await getBin();
-      const users = db.users || [];
+      const users = getUsers();
       if (users.find(u => u.email === email)) { showMsg('cadMsg','error','<i class="fas fa-times-circle me-1"></i> Este e-mail já está cadastrado.'); return; }
       const novoUser = { nome, email, senha: hashSenha(senha), criadoEm: new Date().toISOString() };
       users.push(novoUser);
-      await setBin({ ...db, users });
+      setUsers(users);
       showMsg('cadMsg','success','<i class="fas fa-check-circle me-1"></i> Conta criada! Entrando...');
       salvarSessao(novoUser);
       setTimeout(() => entrarNoSistema(novoUser), 1000);
     } catch(e) {
-      showMsg('cadMsg','error','<i class="fas fa-wifi me-1"></i> ' + e.message);
+      showMsg('cadMsg','error','<i class="fas fa-times-circle me-1"></i> ' + e.message);
     } finally {
       setLoading('cadBtn', false, '<i class="fas fa-user-plus me-2"></i> Criar Conta');
     }
@@ -22072,10 +21971,9 @@ function _renderScore() {
   // ── INICIALIZAÇÃO ──────────────────────────────────────────────
   document.addEventListener('DOMContentLoaded', function() {
     const sessao = getSessao();
-    const cfg    = getCfg();
 
-    if (sessao && cfg) {
-      // Sessão válida + config existente → entra direto
+    if (sessao) {
+      // Sessão válida → entra direto
       const ls = document.getElementById('loginScreen');
       if (ls) ls.style.display = 'none';
       const snEl = document.getElementById('sidebarProfileName');
@@ -22083,23 +21981,14 @@ function _renderScore() {
       return;
     }
 
-    if (cfg) {
-      // Config existe mas sem sessão → vai para login
-      document.getElementById('stepConfig').style.display = 'none';
-      document.getElementById('stepAuth').style.display   = 'block';
-    }
-    // Se não há config → mostra stepConfig (já é o padrão)
-
     // Enter nos campos
     const loginSenha   = document.getElementById('loginSenha');
     const loginEmail   = document.getElementById('loginEmail');
     const cadSenhaConf = document.getElementById('cadSenhaConf');
-    const cfgBinId     = document.getElementById('cfgBinId');
 
     if (loginSenha)    loginSenha.addEventListener('keydown',    e => { if (e.key==='Enter') fazerLogin(); });
     if (loginEmail)    loginEmail.addEventListener('keydown',    e => { if (e.key==='Enter') loginSenha && loginSenha.focus(); });
     if (cadSenhaConf)  cadSenhaConf.addEventListener('keydown',  e => { if (e.key==='Enter') fazerCadastro(); });
-    if (cfgBinId)      cfgBinId.addEventListener('keydown',      e => { if (e.key==='Enter') salvarConfig(); });
   });
 
   // ===== INIT: LEITURAS PENDENTES HOME + MODAL EVENTS =====
